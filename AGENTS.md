@@ -1,0 +1,97 @@
+# AGENTS.md — xs3_change_region
+
+Minimal ESP32-S3 firmware for X4 Classic (`x4c`) / X4 Pro (`x4pro`): edit the
+region key (NVS `hw_calib/region`, u8) and boot the other OTA slot. Built only
+on the MIT FreeInk SDK vendored at `vendor/freeink-sdk` (pinned `e41f683`).
+
+## Build
+
+```sh
+tools/deliver.sh            # build x4c + x4pro, publish dist/ + SHA256SUMS
+tools/deliver.sh --no-build # republish existing binaries
+tools/preview.sh            # render the 3 screens on host -> build/preview-*.png
+```
+
+Toolchain resolution: `$PIO`, then `.pio-venv/bin/pio`, then
+`~/.platformio/penv/bin/pio`, then `pio` from PATH. Core dir: `$PLATFORMIO_CORE_DIR`,
+else `.pio-core` when present. No sibling-checkout paths anywhere.
+
+Output names: `dist/x4c_change_region.bin`, `dist/x4pro_change_region.bin`. The
+script refuses to publish an image that still embeds `/home/` or `/projects/`.
+
+## Constraints learned the hard way
+
+- `RecoveryBoot.cpp` includes `SDCardManager.h`, so `SDCardManager` must be a
+  `lib_dep` even though this firmware never calls it.
+- SdFat 2.x needs `-DUSE_BLOCK_DEVICE_INTERFACE=1` for the SDK's
+  `SdmmcBlockDevice` path, on both envs.
+- `file_prefix_map.py` must run as `pre:` (not `post:`), or the flags arrive
+  after the sources are already compiled.
+- pioarduino links a prebuilt `esp_app_desc_t`: `project_name`, `version` AND
+  `date/time` are byte-identical in every image this project builds (checked
+  across rebuilds: `19:50:46` / `Feb 11 2026` always). Do not use the descriptor
+  to distinguish builds — the OTA-slot screen shows partition offsets instead.
+- Never call `nvs_flash_erase()` on a failure path: it wipes the factory
+  calibration namespace the region key lives in.
+- The Region screen cycles all three stored values, `0` included, and `0` is
+  writable like the others. `0` is the field's own "unset" state, not a gap in
+  the UI: do not narrow the cycle to 1..2. The default target is `1` only
+  because that is the sane pick when the key is absent.
+- No partition table is shipped: `board_build.flash_size = 16MB` makes the core
+  pick its own `default_16MB.csv` (compact, `app1 0x650000`). Nothing of it
+  reaches the image — adding or removing it changes only the timestamp and
+  checksum bytes. The app reads the live table at runtime via
+  `esp_ota_get_running_partition()` / `esp_ota_get_next_update_partition()`, and
+  flashing writes an app image only. The build-time layout is not authoritative
+  either: some units ship an OEM table with `app1 0x7F0000`, so never publish an
+  offset as fact — read it with `tools/partition_info.py` from a
+  `read_flash 0x8000 0x1000` dump.
+- Input is sampled by `input.beginAsync()`; once that task is running the main
+  loop must drain with `popPress()` and never call `update()`/`wasPressed()` (the
+  task owns edge state). A blocking `present()` is then harmless: presses land in
+  the queue. The one exception is the pre-`beginAsync()` boot-combo probe, which
+  polls `update()` itself before the task exists.
+- Only the first paint of a boot is `RefreshHint::Full` (it seeds the panel's
+  differential base); every later screen uses `Fast`.
+- No deep sleep and no power management on purpose: this firmware runs once to
+  set the region, then the operator switches back to the other slot. Do not add
+  battery/rail work here.
+- The boot combo is Back+Down, implemented locally (`bootOtherSlotIfComboHeld`)
+  and called first in `setup()`: it switches to the other OTA slot. It does NOT
+  use `freeink::recovery::checkBootCombo()`, which hardcodes Back+Up -> ota_0;
+  on X4C Up is GPIO0, the boot strap, so Back+Up is unreachable (holding it at
+  reset enters ROM download mode and setup() never runs). It never reads
+  `/update.bin`.
+- Install route on X4C is the OEM (Licorice) firmware: `.bin` at the SD root,
+  then System update -> Flash from SD card. That code calls
+  `esp_ota_get_next_update_partition()` (so it writes the IDLE slot and the OEM
+  app survives) and writes `otadata` by hand -- `esp_ota_set_boot_partition` is
+  absent from the OEM image, so a patched image is the only thing it accepts.
+- Because the OEM app stays in the other slot, recovery is an otadata switch,
+  not a reflash: our OTA-slot screen, or Back+Down at boot (targets whichever
+  slot is not running).
+- Never run `pio run -t upload`: that target also flashes the bootloader and the
+  table at `0x8000`. `tools/deliver.sh` builds only; flashing is esptool at the
+  app offset.
+- On the X4C, **Up = GPIO0**, an ESP32-S3 boot strap. Holding it at power-on
+  enters ROM USB download mode, so no firmware (and no SD card) runs: that is
+  the recovery route, and the only one that works with a broken app. Do not
+  describe it as an SD-based installer.
+- The OEM has two update paths and they are not interchangeable: "Flash from SD
+  card" takes a raw `.bin` at the card root (this is our install route), while
+  the `.xota` package under `/sdcard/XTCache/ota/` is a separate signed channel
+  (202 bytes longer, payload not verbatim). A raw image only works through the
+  first one.
+
+## Naming
+
+UI and docs use FreeInk/ESP-IDF vocabulary (`region`, `hw_calib`, `otadata`,
+`OTA slot`, `Confirm`/`Back`). Do not copy labels, menu names or wording from
+third-party firmware packages; this project is distributed under its own name,
+`xs3_change_region`, and its own screen text.
+
+## Layout
+
+- `src/main.cpp` — bring-up, NVS read/write, OTA slot switching.
+- `src/view.cpp|h` — drawing only, free of Arduino/ESP-IDF includes so it
+  compiles on the host for `tools/preview.sh`.
