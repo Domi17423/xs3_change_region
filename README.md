@@ -7,8 +7,8 @@ e-paper readers, ESP32-S3:
    (`0` unset, `1` CN, `2` Global).
 2. **OTA slot** — point `otadata` at the other app slot and reboot.
 
-Built only on the MIT FreeInk SDK, vendored under `vendor/freeink-sdk`
-(commit `e41f683`). See `THIRD_PARTY_NOTICES.md`.
+Built only on the MIT [FreeInk SDK](https://github.com/Free-Ink/freeink-sdk),
+pulled in as a submodule pinned to `e41f683`. See `THIRD_PARTY_NOTICES.md`.
 
 ## Tested on
 
@@ -92,19 +92,23 @@ which reads `not set`.
 ## Build
 
 ```
+git clone --recurse-submodules https://github.com/Domi17423/xs3_change_region
+# already cloned? git submodule update --init
+
 tools/deliver.sh            # build both envs, publish dist/ + SHA256SUMS
 tools/deliver.sh --no-build # republish existing binaries
 tools/preview.sh            # render the 3 screens on the host -> build/*.png
 ```
 
-`platformio.ini` resolves every dependency through `symlink://vendor/...`, so the
-SDK in `vendor/` must be present. No sibling checkout, no absolute path: the
-publish script refuses to ship an image that still embeds one.
+The SDK is a submodule at `freeink-sdk/`, and `platformio.ini` resolves every
+dependency through `symlink://freeink-sdk/...`, so the checkout must be
+initialised. No sibling checkout, no absolute path: the publish script refuses to
+ship an image that still embeds one.
 
 Two builds of the same commit are not byte-identical — `esp_app_desc_t` embeds
 `__DATE__` and `__TIME__`.
 
 ## License
 
-MIT. See `LICENSE`; vendored components keep their own, in
-`vendor/freeink-sdk/LICENSE`.
+MIT. See `LICENSE`; the SDK submodule keeps its own, in
+`freeink-sdk/LICENSE`.

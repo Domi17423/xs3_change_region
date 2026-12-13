@@ -1,15 +1,15 @@
 # Third-party notices — xs3_change_region
 
-This project's own code is MIT (`LICENSE`), built on vendored, MIT-licensed
+This project's own code is MIT (`LICENSE`), built on the MIT-licensed
 components listed below. The on-device functionality (edit the region key, boot
 the other OTA slot) is implemented here against the public ESP-IDF API and the
 FreeInk SDK.
 
-## FreeInk SDK — `vendor/freeink-sdk/`
+## FreeInk SDK — submodule `freeink-sdk/`
 
-- Vendored copy of the FreeInk SDK (https://opencollective.com/freeink), pinned
-  by the project at commit `e41f683`; see `vendor/freeink-sdk/README.md`.
-- License: MIT, Copyright (c) 2026 FreeInk (`vendor/freeink-sdk/LICENSE`)
+- Checked out from https://github.com/Free-Ink/freeink-sdk as a git submodule,
+  pinned at commit `e41f683`; not copied into this repository.
+- License: MIT, Copyright (c) 2026 FreeInk (`freeink-sdk/LICENSE`)
 - Its own `NOTICE` carries the attribution required by the upstream it is
   derived from: the OpenX4 E-Paper Community SDK
   (https://github.com/open-x4-epaper/community-sdk, MIT) and its community
@@ -49,12 +49,12 @@ Libraries used, all from that checkout:
 ## What `LICENSE` covers
 
 `LICENSE` is the plain MIT text and covers the code in this repository
-(`src/`, `tools/`, `platformio.ini`). Vendored components under `vendor/` keep
-their own licenses, reproduced in `vendor/freeink-sdk/LICENSE`.
+(`src/`, `tools/`, `platformio.ini`). The SDK submodule keeps its own license,
+in `freeink-sdk/LICENSE`.
 
-## Scope of the vendored copy
+## Scope of the SDK submodule
 
-`vendor/freeink-sdk/` is kept as a verbatim upstream snapshot: nothing under it
-is edited by this project. Comments, metadata and sample configurations inside
-that tree are upstream's own wording and are not part of this project's UI,
-screen text or documentation.
+`freeink-sdk/` is an unmodified checkout at the pinned commit: nothing under it
+is edited by this project, and its pin is the only version this build supports.
+Comments, metadata and sample configurations inside that tree are upstream's own
+wording and are not part of this project's UI, screen text or documentation.

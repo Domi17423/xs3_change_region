@@ -2,7 +2,7 @@
 
 Minimal ESP32-S3 firmware for X4 Classic (`x4c`) / X4 Pro (`x4pro`): edit the
 region key (NVS `hw_calib/region`, u8) and boot the other OTA slot. Built only
-on the MIT FreeInk SDK vendored at `vendor/freeink-sdk` (pinned `e41f683`).
+on the MIT FreeInk SDK, a submodule at `freeink-sdk/` pinned to `e41f683`.
 
 ## Build
 
@@ -16,6 +16,12 @@ Toolchain resolution: `$PIO`, then `.pio-venv/bin/pio`, then
 `~/.platformio/penv/bin/pio`, then `pio` from PATH. Core dir: `$PLATFORMIO_CORE_DIR`,
 else `.pio-core` when present. No sibling-checkout paths anywhere.
 
+The SDK is a submodule (`https://github.com/Free-Ink/freeink-sdk`, pinned
+`e41f683`), so a checkout needs `git submodule update --init` before building;
+`platformio.ini` uses `symlink://freeink-sdk/...` into it. Its one nested
+submodule (`libs/assets/Icons/lucide`) is not needed by this build and stays
+uninitialised.
+
 Output names: `dist/x4c_change_region.bin`, `dist/x4pro_change_region.bin`. The
 script refuses to publish an image that still embeds `/home/` or `/projects/`.
 
@@ -23,6 +29,9 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
 
 - `RecoveryBoot.cpp` includes `SDCardManager.h`, so `SDCardManager` must be a
   `lib_dep` even though this firmware never calls it.
+- Keep the SDK as a submodule, not a vendored copy: the upstream tree duplicates
+  8 MB in this repository and goes stale silently. Bumping the pin is then a
+  one-line `cd freeink-sdk && git checkout <sha>` plus a rebuild.
 - SdFat 2.x needs `-DUSE_BLOCK_DEVICE_INTERFACE=1` for the SDK's
   `SdmmcBlockDevice` path, on both envs.
 - `file_prefix_map.py` must run as `pre:` (not `post:`), or the flags arrive
