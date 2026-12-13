@@ -106,8 +106,13 @@ const char* regionValueLabel(int value) {
     case kRegionUnset: return "0 (unset)";
     case kRegionCN: return "1 (CN)";
     case kRegionGlobal: return "2 (Global)";
-    default: return "unknown";
+    default: break;
   }
+  // A value outside 0..2 is still worth showing as a number: on a device with no
+  // console this line is the only way to see what the field actually holds.
+  static char unexpected[16];
+  snprintf(unexpected, sizeof(unexpected), "%d (unexpected)", value);
+  return unexpected;
 }
 
 // Absent, wrong type and read error are kept apart: an absent key is normal
@@ -155,12 +160,12 @@ bool loadRegion() {
   return true;
 }
 
-void writeRegion(uint8_t value) {
+bool writeRegion(uint8_t value) {
   nvs_handle_t h;
   esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &h);
   if (err != ESP_OK) {
     setStatusErr("nvs_open", err);
-    return;
+    return false;
   }
 
   err = nvs_set_u8(h, kNvsKey, value);
@@ -181,13 +186,9 @@ void writeRegion(uint8_t value) {
 
   if (err != ESP_OK) {
     setStatusErr("write failed", err);
-    return;
+    return false;
   }
-
-  char buf[48];
-  snprintf(buf, sizeof(buf), "region=%u (%s)", value, regionValueLabel(value));
-  setStatus(buf);
-  loadRegion();
+  return true;
 }
 
 // ---------------------------------------------------------------------------

@@ -52,6 +52,12 @@ Comportements volontairement stricts :
 - les trois valeurs sont écrivables, `0` compris : `0` est l'état « non défini »
   du champ, pas un trou dans l'écran. Seule la cible par défaut est `1` (CN),
   parce que c'est le choix raisonnable quand la clé n'existe pas encore ;
+- deux états voisins ne sont jamais confondus : clé **absente** → `not set`,
+  clé présente à `0` → `0 (unset)`. Une valeur hors 0..2 s'affiche avec son
+  numéro (`3 (unexpected)`), puisqu'aucune console ne permet de la lire ;
+- après une écriture réussie, l'écran revient au menu, dont le sous-titre montre
+  la nouvelle valeur ; en cas d'échec, l'écran Region reste affiché avec
+  l'erreur ;
 - bascule de slot : refusée si la partition cible ne contient pas d'image
   applicative valide (`esp_ota_get_partition_description`, y compris le controle
   du mot magique de la description), sinon le bootloader reboucle sans rien
