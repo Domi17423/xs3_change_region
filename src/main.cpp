@@ -31,6 +31,10 @@ using App = freeink::ui::FreeInkApp<32, 16>;
 constexpr uint8_t kRegionUnset = 0;
 constexpr uint8_t kRegionCN = 1;
 constexpr uint8_t kRegionGlobal = 2;
+// Target pre-selected on the Region screen when the field holds nothing usable:
+// the operator reaching for this tool is normally on a CN unit going Global, so
+// the common case is one Confirm away instead of one extra keypress.
+constexpr uint8_t kRegionDefault = kRegionGlobal;
 
 constexpr const char* kNvsNamespace = "hw_calib";
 constexpr const char* kNvsKey = "region";
@@ -52,7 +56,7 @@ struct AppState {
   bool regionReadable = false;  // the read attempt completed
   bool regionPresent = false;   // a u8 actually exists
   uint8_t regionValue = kRegionUnset;
-  int regionTarget = kRegionCN;
+  int regionTarget = kRegionDefault;
 };
 
 AppState g;
@@ -127,7 +131,7 @@ bool loadRegion() {
   esp_err_t err = nvs_open(kNvsNamespace, NVS_READONLY, &h);
   if (err == ESP_ERR_NVS_NOT_FOUND) {  // namespace not created yet
     g.regionReadable = true;
-    g.regionTarget = kRegionCN;
+    g.regionTarget = kRegionDefault;
     return true;
   }
   if (err != ESP_OK) {
@@ -141,7 +145,7 @@ bool loadRegion() {
 
   if (err == ESP_ERR_NVS_NOT_FOUND) {
     g.regionReadable = true;
-    g.regionTarget = kRegionCN;
+    g.regionTarget = kRegionDefault;
     return true;
   }
   if (err == ESP_ERR_NVS_TYPE_MISMATCH) {
@@ -156,7 +160,8 @@ bool loadRegion() {
   g.regionReadable = true;
   g.regionPresent = true;
   g.regionValue = value;
-  g.regionTarget = (value <= kRegionGlobal) ? value : kRegionCN;
+  // A stored value outside 0..2 is not something we can start from either.
+  g.regionTarget = (value <= kRegionGlobal) ? value : kRegionDefault;
   return true;
 }
 

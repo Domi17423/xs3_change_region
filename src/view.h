@@ -14,7 +14,7 @@ enum class Page : unsigned char { Menu = 0, Region, OtaSlot };
 struct State {
   Page page = Page::Menu;
   int menuIndex = 0;
-  int regionTarget = 1;
+  int regionTarget = 2;
   const char* menuRegion = "";
   const char* menuSlot = "";
   const char* regionSubtitle = "";

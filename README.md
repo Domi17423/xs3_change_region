@@ -50,8 +50,9 @@ Comportements volontairement stricts :
 - écriture : `nvs_set_u8` + `nvs_commit` + relecture de vérification ; en cas
   d'échec, le message d'erreur reste affiché et rien n'est annoncé comme écrit ;
 - les trois valeurs sont écrivables, `0` compris : `0` est l'état « non défini »
-  du champ, pas un trou dans l'écran. Seule la cible par défaut est `1` (CN),
-  parce que c'est le choix raisonnable quand la clé n'existe pas encore ;
+  du champ, pas un trou dans l'écran. Quand la clé est absente (ou hors 0..2), la
+  cible s'initialise sur **`2` (Global)** : l'appareil concerné est une unité CN
+  que l'on passe en Global, donc le cas courant est à un Confirm ;
 - deux états voisins ne sont jamais confondus : clé **absente** → `not set`,
   clé présente à `0` → `0 (unset)`. Une valeur hors 0..2 s'affiche avec son
   numéro (`3 (unexpected)`), puisqu'aucune console ne permet de la lire ;

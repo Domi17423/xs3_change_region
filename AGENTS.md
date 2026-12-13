@@ -35,8 +35,9 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
   calibration namespace the region key lives in.
 - The Region screen cycles all three stored values, `0` included, and `0` is
   writable like the others. `0` is the field's own "unset" state, not a gap in
-  the UI: do not narrow the cycle to 1..2. The default target is `1` only
-  because that is the sane pick when the key is absent.
+  the UI: do not narrow the cycle to 1..2. When the key is absent or holds a
+  value outside 0..2, the target starts at `kRegionDefault` = `2` (Global): the
+  units this is used on are CN and the job is to move them to Global.
 - No partition table is shipped: `board_build.flash_size = 16MB` makes the core
   pick its own `default_16MB.csv` (compact, `app1 0x650000`). Nothing of it
   reaches the image — adding or removing it changes only the timestamp and

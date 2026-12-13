@@ -36,7 +36,7 @@ view::State stateFor(view::Page page) {
   view::State st;
   st.page = page;
   st.menuIndex = 0;
-  st.regionTarget = 1;
+  st.regionTarget = 2;  // matches kRegionDefault (Global)
   st.menuRegion = "hw_calib/region: 2 (Global)";
   st.menuSlot = "otadata -> app1 (bootable)";
   st.regionSubtitle = "hw_calib/region: 2 (Global)";
