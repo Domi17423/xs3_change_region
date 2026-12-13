@@ -46,6 +46,12 @@ Libraries used, all from that checkout:
 - `xtensa-esp-elf` GCC toolchain, built by Espressif from crosstool-NG, GPL with
   the standard GCC runtime exception for compiled output.
 
+## What `LICENSE` covers
+
+`LICENSE` is the plain MIT text and covers the code in this repository
+(`src/`, `tools/`, `platformio.ini`). Vendored components under `vendor/` keep
+their own licenses, reproduced in `vendor/freeink-sdk/LICENSE`.
+
 ## Scope of the vendored copy
 
 `vendor/freeink-sdk/` is kept as a verbatim upstream snapshot: nothing under it
