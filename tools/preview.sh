@@ -5,7 +5,7 @@
 set -euo pipefail
 
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SDK="$PROJECT/vendor/freeink-sdk"
+SDK="$PROJECT/freeink-sdk"
 OUT="$PROJECT/build"
 mkdir -p "$OUT"
 
