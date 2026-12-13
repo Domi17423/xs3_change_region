@@ -45,3 +45,10 @@ Libraries used, all from that checkout:
 
 - `xtensa-esp-elf` GCC toolchain, built by Espressif from crosstool-NG, GPL with
   the standard GCC runtime exception for compiled output.
+
+## Scope of the vendored copy
+
+`vendor/freeink-sdk/` is kept as a verbatim upstream snapshot: nothing under it
+is edited by this project. Comments, metadata and sample configurations inside
+that tree are upstream's own wording and are not part of this project's UI,
+screen text or documentation.

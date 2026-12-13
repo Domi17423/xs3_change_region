@@ -27,10 +27,13 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
   `SdmmcBlockDevice` path, on both envs.
 - `file_prefix_map.py` must run as `pre:` (not `post:`), or the flags arrive
   after the sources are already compiled.
-- pioarduino links a prebuilt `esp_app_desc_t`: `project_name`, `version` AND
-  `date/time` are byte-identical in every image this project builds (checked
-  across rebuilds: `19:50:46` / `Feb 11 2026` always). Do not use the descriptor
-  to distinguish builds — the OTA-slot screen shows partition offsets instead.
+- `project_name` and `version` are stable across builds, but `date`/`time` in
+  `esp_app_desc_t` are `__DATE__`/`__TIME__` of the compile and DO differ between
+  builds: two clean builds minutes apart were 68 bytes apart (4 bytes of clock
+  string, the descriptor SHA-256, and the image trailer). So images are not
+  byte-reproducible as-is, and the descriptor cannot distinguish two builds of
+  the same day. The OTA-slot screen shows partition offsets instead. Pinning
+  `SOURCE_DATE_EPOCH` would make builds reproducible if that is ever needed.
 - Never call `nvs_flash_erase()` on a failure path: it wipes the factory
   calibration namespace the region key lives in.
 - The Region screen cycles all three stored values, `0` included, and `0` is
