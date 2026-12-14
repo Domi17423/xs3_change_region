@@ -81,6 +81,11 @@ below the screen goes back — there is no Confirm or Back button on that unit.
 **Up/Down** or **Left/Right** move the selection. **Confirm** acts, **Back**
 returns to the menu, with no effect from the menu.
 
+On the X4 Pro every row and every footer label is also a touch target: tap a
+menu row to open it, tap a Region row to select it, tap `Power: open`/`Home:
+exit` at the bottom to act or go back. The touch path and the keys drive the same
+handlers, so a tap can stand in for either key.
+
 The Region screen starts its target on `2` (Global) when the key is absent or
 holds a value outside `0..2`. `0` stays selectable and writable: it is the
 field's own "unset" state, shown as `0 (unset)` and distinct from an absent key,

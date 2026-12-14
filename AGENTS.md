@@ -77,6 +77,12 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
     footer is a bug on this unit: the footer must say Power/Home instead.
   - The Home-key tap flag is a per-update one-shot owned by the async task, so
     read it with a debounce like the reference app does.
+  - Touch is a first-class path, not a bonus: rows carry `actionValue`, footer
+    labels carry an `action` (`ACT_MENU_ROW`, `ACT_REGION_ROW`, `ACT_CONFIRM`,
+    `ACT_BACK`), `loop()` drains `popTouchTap()` through `App::route()` and
+    dispatches to the same `onConfirm()`/`onBack()`/`move()` handlers the keys
+    use, then calls `clearTapFlash()`. Without this a touch-only unit is stuck
+    even though Power and Home work, and that was the v1.0.0 x4pro bug.
 - Only the first paint of a boot is `RefreshHint::Full` (it seeds the panel's
   differential base); every later screen uses `Fast`.
 - No deep sleep and no power management on purpose: this firmware runs once to

@@ -9,6 +9,15 @@ namespace view {
 
 enum class Page : unsigned char { Menu = 0, Region, OtaSlot };
 
+// Tap actions. main.cpp routes ActionEvents from App::route() back into the
+// same handlers the keys use, so a touch-only unit has a third way in.
+using ActionId = freeink::ui::ActionId;
+
+constexpr ActionId ACT_MENU_ROW = 1;    // value = menu index
+constexpr ActionId ACT_REGION_ROW = 2;  // value = stored region value
+constexpr ActionId ACT_CONFIRM = 3;
+constexpr ActionId ACT_BACK = 4;
+
 // Which physical keys the footer should name. The X4C has Confirm/Back GPIOs;
 // the X4 Pro has only Power (confirm) and the GT911 capacitive Home key (back).
 enum class HintKeys : unsigned char { ConfirmBack = 0, PowerHome };

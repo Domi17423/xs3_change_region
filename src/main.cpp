@@ -356,6 +356,37 @@ void onBack() {
   loadSlots();
 }
 
+// Taps route against the interactions the last paint registered: a row opens or
+// selects, the footer acts. This is the only input path that needs no button at
+// all, which matters on a unit where Power and Home are the only usable keys.
+void onTap(float nx, float ny) {
+  const freeink::ui::Point point = freeink::ui::touchToLogical(gApp->device(), nx, ny);
+  freeink::ui::InputSnapshot snap;
+  snap.touchReleased = true;
+  snap.touchX = point.x;
+  snap.touchY = point.y;
+
+  const freeink::ui::ActionEvent ev = gApp->route(snap);
+  if (!ev) return;
+  switch (ev.action) {
+    case view::ACT_MENU_ROW:
+      if (ev.value < 0 || ev.value > 1) return;
+      g.menuIndex = ev.value;
+      onConfirm();
+      break;
+    case view::ACT_REGION_ROW:
+      if (ev.value < 0 || ev.value > 2) return;
+      g.regionTarget = ev.value;  // selecting does not write; Confirm does
+      break;
+    case view::ACT_CONFIRM: onConfirm(); break;
+    case view::ACT_BACK: onBack(); break;
+    default: return;
+  }
+  gDirty = true;
+  // The tapped element may no longer exist on the next screen.
+  gApp->clearTapFlash();
+}
+
 }  // namespace
 
 // Back + Down held at boot points otadata at the other slot -- the same slot the
@@ -442,6 +473,10 @@ void setup() {
 }
 
 void loop() {
+  float tapX = 0.0f;
+  float tapY = 0.0f;
+  while (input.popTouchTap(tapX, tapY)) onTap(tapX, tapY);
+
   const bool powerIsConfirm = powerActsAsConfirm();
 
   // GT911 capacitive Home key = Back on touch units. The tap flag is a
