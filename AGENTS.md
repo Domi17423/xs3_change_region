@@ -57,8 +57,8 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
   `esp_ota_get_running_partition()` / `esp_ota_get_next_update_partition()`, and
   flashing writes an app image only. The build-time layout is not authoritative
   either: some units ship an OEM table with `app1 0x7F0000`, so never publish an
-  offset as fact — read it with `tools/partition_info.py` from a
-  `read_flash 0x8000 0x1000` dump.
+  offset as fact — read it from a `read_flash 0x8000 0x1000` dump, which needs an
+  unlocked unit anyway.
 - Input is sampled by `input.beginAsync()`; once that task is running the main
   loop must drain with `popPress()` and never call `update()`/`wasPressed()` (the
   task owns edge state). A blocking `present()` is then harmless: presses land in
@@ -75,26 +75,30 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
   on X4C Up is GPIO0, the boot strap, so Back+Up is unreachable (holding it at
   reset enters ROM download mode and setup() never runs). It never reads
   `/update.bin`.
-- Install route on X4C is the OEM (Licorice) firmware: `.bin` at the SD root,
-  then System update -> Flash from SD card. That code calls
-  `esp_ota_get_next_update_partition()` (so it writes the IDLE slot and the OEM
-  app survives) and writes `otadata` by hand -- `esp_ota_set_boot_partition` is
-  absent from the OEM image, so a patched image is the only thing it accepts.
+- Install route on X4C is the SD card: raw `.bin` at the card root, then
+  **Power + Up + Down** held at power-on. That combo is what makes the device
+  read the card and flash the image. There is NO "System update -> Flash from SD
+  card" menu entry in Licorice; do not describe one. The write goes to the idle
+  slot, so the OEM app survives and recovery stays an otadata switch.
 - Because the OEM app stays in the other slot, recovery is an otadata switch,
   not a reflash: our OTA-slot screen, or Back+Down at boot (targets whichever
   slot is not running).
 - Never run `pio run -t upload`: that target also flashes the bootloader and the
   table at `0x8000`. `tools/deliver.sh` builds only; flashing is esptool at the
   app offset.
-- On the X4C, **Up = GPIO0**, an ESP32-S3 boot strap. Holding it at power-on
-  enters ROM USB download mode, so no firmware (and no SD card) runs: that is
-  the recovery route, and the only one that works with a broken app. Do not
-  describe it as an SD-based installer.
-- The OEM has two update paths and they are not interchangeable: "Flash from SD
-  card" takes a raw `.bin` at the card root (this is our install route), while
-  the `.xota` package under `/sdcard/XTCache/ota/` is a separate signed channel
-  (202 bytes longer, payload not verbatim). A raw image only works through the
-  first one.
+- On the X4C, **Up = GPIO0**, an ESP32-S3 boot strap, which invites the
+  conclusion that Up at power-on means ROM download mode and an SD-based
+  installer is impossible. Measured on the device, that conclusion is wrong:
+  Power + Up + Down with a `.bin` at the card root DOES flash from the card.
+  Install behaviour here comes from what was observed, not from strapping-pin
+  reasoning; several earlier notes in this file were wrong for exactly that
+  reason.
+- Routes that exist, in the order they should be presented: SD card + Power +
+  Up + Down (the only one tested); the CrossPoint unlock tool (the other route
+  on a locked unit, untested); USB `esptool` (only for units whose serial
+  download mode is not locked, untested). The `.xota` package under
+  `/sdcard/XTCache/ota/` is a separate channel and is not interchangeable with a
+  raw `.bin`.
 
 ## Naming
 

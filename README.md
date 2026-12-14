@@ -23,40 +23,31 @@ path has been exercised, the Global path has not.
 
 ## Install
 
-The image is an ordinary app image: no bootloader, no partition table. Both
-routes write **the slot that is not running**, so the firmware you are on stays
-intact and remains one `otadata` switch away.
+The image is an ordinary app image: no bootloader, no partition table by this
+project.
 
-### Licorice — System update → Flash from SD card (tested, the route used)
+### SD card + Power + Up + Down — the tested route
 
 1. Copy `x4c_change_region.bin` to the **root** of the SD card, not into a folder.
-2. On the device: **System update** → **Flash from SD card**.
+2. Power off. Hold **Power + Up + Down** and power on.
 
-The stock firmware calls `esp_ota_get_next_update_partition()` and writes
-`otadata` by hand, so the app in the other slot is untouched.
+That combo is what makes the device read the image from the card and flash it.
+There is no menu entry for this in Licorice — it is the key combo at power-on,
+nothing else.
 
-### Power + Up + Down — ROM download mode (untested here)
+This is the **only route that has been tried**, and it is what a locked X4C gives
+you without a cable.
 
-Holds the chip in ROM download mode, with no firmware involved, so it works even
-if the installed app is broken. On the X4C **Up is GPIO0**, the boot strap.
+### Unlock tool — the other route on a locked unit (untested)
 
-1. Power off. Hold **Power + Up + Down**, connect USB.
-2. Release, then write the image at the app offset:
+The CrossPoint Reader unlock tool writes the image and repoints `otadata`. Not
+tried here.
 
-```
-esptool.py --chip esp32s3 write_flash 0x10000 x4c_change_region.bin
-```
+### USB — only if the unit is not locked (untested)
 
-Check the real partition table first if the exact offset matters — it varies
+A unit whose serial download mode is not locked can be flashed with `esptool` at
+the app offset. Read the unit's real partition table first: the offset varies
 between batches (`app1` is `0x650000` on some units, `0x7F0000` on others).
-
-### Other routes, untested
-
-- **`/update.bin` on the SD card** — only works if the firmware currently
-  installed is built on the FreeInk SDK and calls the `SdUpdateOptions` variant
-  of `checkBootCombo()`. This image never reads `/update.bin`.
-- **CrossPoint Reader unlock tool** — writes the image and repoints `otadata`.
-  Not tested.
 
 ## What it writes
 
