@@ -58,6 +58,7 @@ Nothing else, ever.
 | Install | the app slot that is not running |
 | Install, and OTA slot screen on Confirm | the two `otadata` sectors |
 | Region screen on Confirm | `hw_calib/region` (one u8 key) |
+| Boot guard (see below) | one u8 key in its own `xs3cr` namespace |
 
 It never touches the bootloader at `0x0`, the partition table at `0x8000`, or any
 eFuse, and never erases NVS — that would take the factory calibration with it.
@@ -70,6 +71,26 @@ eFuse, and never erases NVS — that would take the factory calibration with it.
   - X4C: **Back + Down**
   - X4 Pro: **Power + Down** (the right-hand side key)
 - With a cable: restore a full flash dump.
+
+### Boot guard
+
+The image also gets itself out of a state the bootloader cannot: **four boots in
+a row with no input at all**, and it points `otadata` at the other slot and
+restarts. That covers an image that boots and paints but whose input does not
+work — the failure mode this project shipped once on the X4 Pro.
+
+- Any handled key press or tap resets the count, so a normal session disarms it.
+- It only fires when the other slot holds a real app; otherwise nothing happens
+  and the count stays.
+- It fires **once**: the slot it moved into is recorded, so two unresponsive
+  images cannot bounce the device back and forth. Press a key in a working
+  session and the guard is armed again.
+- It writes one `u8` in its own `xs3cr` NVS namespace. `hw_calib` is never
+  touched, and nothing is erased.
+
+Powering the unit off before pressing anything four times in a row is therefore
+the one way to trip it by accident. That is deliberate: an image nobody can
+drive is indistinguishable from one nobody wanted to drive.
 
 ## Keys
 

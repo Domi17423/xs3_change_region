@@ -66,6 +66,7 @@ char gRegionLine[48] = "";
 bool gAppConfirmed = false;
 
 char gSlotLine[48] = "";
+bool gGuardDisarmed = false;  // first input this session, see guardNoteInteraction()
 char gSlotSubtitle[48] = "";
 bool gDirty = true;
 
@@ -257,6 +258,91 @@ void switchToOtherSlot() {
 }
 
 // ---------------------------------------------------------------------------
+// Boot guard
+// ---------------------------------------------------------------------------
+
+// A unit can end up running an image that boots and paints but never accepts
+// input -- v1.0.0 on the X4 Pro did exactly that: Power fell into `default` and
+// no other key reached the app. The 2nd-stage bootloader has no rollback
+// support, so nothing would ever take the device out of that state. This
+// counter is the app's own dead-man switch: several boots in a row with no
+// input at all, and it points otadata at the other slot and restarts.
+constexpr const char* kGuardNamespace = "xs3cr";
+constexpr uint8_t kGuardBootLimit = 4;
+
+uint8_t runningSlotId(const esp_partition_t* part) {
+  if (!part) return 0;
+  if (part->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_0) return 1;
+  if (part->subtype == ESP_PARTITION_SUBTYPE_APP_OTA_1) return 2;
+  return 0;
+}
+
+// `settle` records the slot the guard itself moved into: that image is not ours
+// to judge, so it suppresses one automatic switch back. Without it two
+// unresponsive images would bounce the device between slots forever. Any real
+// input clears it, so the guard is armed again after a session that worked.
+void guardBootCheck() {
+  const uint8_t slot = runningSlotId(esp_ota_get_running_partition());
+  if (!slot) return;
+
+  nvs_handle_t h;
+  if (nvs_open(kGuardNamespace, NVS_READWRITE, &h) != ESP_OK) return;
+  uint8_t miss = 0;
+  uint8_t settle = 0;
+  nvs_get_u8(h, "miss", &miss);
+  nvs_get_u8(h, "settle", &settle);
+  if (miss < 255) ++miss;  // a u8 wraps; a device left off for months must not forget
+  // Commit before acting: if the switch or the restart then fails, the count
+  // has to keep rising or the guard would never fire again.
+  nvs_set_u8(h, "miss", miss);
+  nvs_commit(h);
+  nvs_close(h);
+
+  if (miss < kGuardBootLimit || settle == slot) return;
+
+  const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
+  char stamp[32];
+  if (!other || !describePartition(other, stamp, sizeof(stamp))) {
+    Serial.println("guard: other slot holds no app, staying put");
+    return;
+  }
+
+  Serial.printf("guard: %u boots without input, switching to %s\n", miss, stamp);
+  // Clearing the count is unconditional; `settle` only goes in once the switch
+  // actually happened, so a failed write cannot cool the guard down for a slot
+  // the device never left.
+  if (nvs_open(kGuardNamespace, NVS_READWRITE, &h) == ESP_OK) {
+    nvs_set_u8(h, "miss", 0);
+    nvs_commit(h);
+    nvs_close(h);
+  }
+  if (!freeink::recovery::switchBootPartition(other)) {
+    Serial.println("guard: otadata write failed, staying put");
+    return;
+  }
+  if (nvs_open(kGuardNamespace, NVS_READWRITE, &h) == ESP_OK) {
+    nvs_set_u8(h, "settle", runningSlotId(other));
+    nvs_commit(h);
+    nvs_close(h);
+  }
+  delay(100);
+  esp_restart();
+}
+
+// Any input the app actually handled proves it is usable, so the boot counter
+// goes back to zero. Runs once per session.
+void guardNoteInteraction() {
+  if (gGuardDisarmed) return;
+  gGuardDisarmed = true;
+  nvs_handle_t h;
+  if (nvs_open(kGuardNamespace, NVS_READWRITE, &h) != ESP_OK) return;
+  nvs_set_u8(h, "miss", 0);
+  nvs_set_u8(h, "settle", 0);
+  nvs_commit(h);
+  nvs_close(h);
+}
+
+// ---------------------------------------------------------------------------
 // Screen state
 // ---------------------------------------------------------------------------
 
@@ -368,6 +454,9 @@ void onTap(float nx, float ny) {
 
   const freeink::ui::ActionEvent ev = gApp->route(snap);
   if (!ev) return;
+  // Only a tap that hit something counts: a GT911 phantom at power-up must not
+  // keep disarming the guard.
+  guardNoteInteraction();
   switch (ev.action) {
     case view::ACT_MENU_ROW:
       if (ev.value < 0 || ev.value > 1) return;
@@ -444,6 +533,9 @@ void setup() {
     // Never erase here: that would take the calibration namespace with it.
     Serial.printf("nvs_flash_init: %s\n", esp_err_to_name(nvsErr));
   }
+  // Before the panel comes up: an image that cannot be driven must not cost a
+  // full boot (and a repaint) each time the guard fires.
+  guardBootCheck();
 
   // The X4 family ships several panel controllers behind one pinout; this probe
   // promotes the active profile before begin() picks a driver.
@@ -489,6 +581,7 @@ void loop() {
 
   uint8_t button;
   while (input.popPress(button)) {
+    guardNoteInteraction();
     switch (button) {
       case InputManager::BTN_BACK: onBack(); break;
       // X4C has no up/down keys under the panel: those four bottom keys are

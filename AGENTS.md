@@ -103,6 +103,15 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
 - Because the OEM app stays in the other slot, recovery is an otadata switch,
   not a reflash: our OTA-slot screen, or Back+Down at boot (targets whichever
   slot is not running).
+- The boot guard (`guardBootCheck()`) is the only thing that acts without the
+  user: `kGuardBootLimit` = 4 boots with no input, then `otadata` -> other slot.
+  Keep its state in the `xs3cr` namespace only; `hw_calib` belongs to the
+  factory. `settle` (the slot it moved into) suppresses one return trip so two
+  dead images cannot ping-pong; any input clears both keys. The guard runs after
+  `nvs_flash_init()` and before the panel, so a firing costs no paint. Note the
+  2nd-stage bootloader has **no** `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`
+  (`esp_ota_mark_app_valid_cancel_rollback()` is effectively a no-op), which is
+  why this exists at all.
 - Never run `pio run -t upload`: that target also flashes the bootloader and the
   table at `0x8000`. `tools/deliver.sh` builds only; flashing is esptool at the
   app offset.
