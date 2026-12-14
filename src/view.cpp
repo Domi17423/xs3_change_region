@@ -12,9 +12,10 @@ void drawMenu(Screen& s, const State& st) {
       {.label = "Region", .subtitle = st.menuRegion},
       {.label = "OTA slot", .subtitle = st.menuSlot},
   };
+  const bool powerHome = st.keys == HintKeys::PowerHome;
   const FooterAction footer[] = {
-      {.label = "Confirm: open"},
-      {.label = "Back: exit"},
+      {.label = powerHome ? "Power: open" : "Confirm: open"},
+      {.label = powerHome ? "Home: exit" : "Back: exit"},
   };
 
   s.header("xs3_change_region");
@@ -28,9 +29,10 @@ void drawRegion(Screen& s, const State& st) {
       {.label = "1  CN"},
       {.label = "2  Global"},
   };
+  const bool powerHome = st.keys == HintKeys::PowerHome;
   const FooterAction footer[] = {
-      {.label = "Confirm: write"},
-      {.label = "Back: cancel"},
+      {.label = powerHome ? "Power: write" : "Confirm: write"},
+      {.label = powerHome ? "Home: cancel" : "Back: cancel"},
   };
 
   s.header("Region", nullptr, st.regionSubtitle);
@@ -39,9 +41,10 @@ void drawRegion(Screen& s, const State& st) {
 }
 
 void drawSlot(Screen& s, const State& st) {
+  const bool powerHome = st.keys == HintKeys::PowerHome;
   const FooterAction footer[] = {
-      {.label = "Confirm: switch"},
-      {.label = "Back: cancel"},
+      {.label = powerHome ? "Power: switch" : "Confirm: switch"},
+      {.label = powerHome ? "Home: cancel" : "Back: cancel"},
   };
 
   s.header("OTA slot", nullptr, st.slotSubtitle);

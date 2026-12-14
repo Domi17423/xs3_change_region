@@ -9,6 +9,10 @@ namespace view {
 
 enum class Page : unsigned char { Menu = 0, Region, OtaSlot };
 
+// Which physical keys the footer should name. The X4C has Confirm/Back GPIOs;
+// the X4 Pro has only Power (confirm) and the GT911 capacitive Home key (back).
+enum class HintKeys : unsigned char { ConfirmBack = 0, PowerHome };
+
 // Everything the drawing code needs. The strings are owned by the caller and
 // only have to outlive the draw call.
 struct State {
@@ -20,6 +24,7 @@ struct State {
   const char* regionSubtitle = "";
   const char* slotSubtitle = "";
   const char* slotBody = "";
+  HintKeys keys = HintKeys::ConfirmBack;
 };
 
 using Screen = freeink::ui::Screen<32>;

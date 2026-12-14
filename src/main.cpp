@@ -75,6 +75,13 @@ EInkDisplay display(BoardConfig::DEFAULT_DEVICE.display.sclk, BoardConfig::DEFAU
 InputManager input;
 App* gApp = nullptr;
 
+// X4 Pro has no Confirm or Back GPIO: Power is the only action key, and the
+// GT911 capacitive Home key is Back. On the X4C the real Confirm button exists,
+// so Power is left inert there.
+bool powerActsAsConfirm() {
+  return BoardConfig::ACTIVE.input.confirm < 0 && !BoardConfig::ACTIVE.touch.synthesizeConfirm;
+}
+
 void setStatus(const char* message) {
   snprintf(gStatus, sizeof(gStatus), "%s", message);
   gDirty = true;
@@ -259,6 +266,7 @@ void fillView() {
   gView.page = g.page;
   gView.menuIndex = g.menuIndex;
   gView.regionTarget = g.regionTarget;
+  gView.keys = powerActsAsConfirm() ? view::HintKeys::PowerHome : view::HintKeys::ConfirmBack;
 
   if (!g.regionReadable) {
     // Show the actual esp_err_t: the menu is the only place an error can be
@@ -354,12 +362,19 @@ void onBack() {
 // OTA-slot screen offers. Back + Up cannot serve here: on X4C Up is GPIO0, the
 // ESP32-S3 boot strap, so holding it through reset lands in ROM download mode
 // and setup() never runs at all.
+//
+// The X4 Pro has no Back GPIO, so the combo never fires there. Its only two
+// keys that are not the GPIO0 strap are Power and Down, and Power + Down is
+// what that profile uses. Left (GPIO0) is deliberately kept out of any boot
+// chord.
 bool otherSlotComboHeld() {
   input.begin();
+  const bool noBackKey = BoardConfig::ACTIVE.input.back < 0;
   int hits = 0;
   for (int i = 0; i < 16 && hits < 5; ++i) {
     input.update();
-    const bool held = input.isPressed(InputManager::BTN_BACK) && input.isPressed(InputManager::BTN_DOWN);
+    const bool held = noBackKey ? (input.isPressed(InputManager::BTN_POWER) && input.isPressed(InputManager::BTN_DOWN))
+                                : (input.isPressed(InputManager::BTN_BACK) && input.isPressed(InputManager::BTN_DOWN));
     hits = held ? hits + 1 : 0;
     delay(6);
   }
@@ -427,6 +442,16 @@ void setup() {
 }
 
 void loop() {
+  const bool powerIsConfirm = powerActsAsConfirm();
+
+  // GT911 capacitive Home key = Back on touch units. The tap flag is a
+  // per-update one-shot owned by the async task, hence the debounce.
+  static unsigned long lastHomeTap = 0;
+  if (input.hasTouch() && input.wasHomeKeyTapped() && millis() - lastHomeTap > 400) {
+    lastHomeTap = millis();
+    onBack();
+  }
+
   uint8_t button;
   while (input.popPress(button)) {
     switch (button) {
@@ -439,6 +464,9 @@ void loop() {
       case InputManager::BTN_DOWN:
       case InputManager::BTN_RIGHT: move(1); break;
       case InputManager::BTN_CONFIRM: onConfirm(); break;
+      case InputManager::BTN_POWER:
+        if (powerIsConfirm) onConfirm();
+        break;
       default: break;
     }
   }

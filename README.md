@@ -65,15 +65,21 @@ eFuse, and never erases NVS — that would take the factory calibration with it.
 ## Getting back
 
 - **OTA slot** screen → **Confirm**: boots the other slot.
-- **Back + Down** held at power-on: same switch, done before the panel or NVS are
-  touched, so it works even if the screen stays blank.
+- Held at power-on, the same switch, done before the panel or NVS are touched, so
+  it works even if the screen stays blank:
+  - X4C: **Back + Down**
+  - X4 Pro: **Power + Down** (the right-hand side key)
 - With a cable: restore a full flash dump.
 
 ## Keys
 
-**Up/Down** or **Left/Right** move the selection — on the X4C the four keys under
-the screen are left/right/confirm/back, and up/down are the side keys.
-**Confirm** acts, **Back** returns to the menu, with no effect from the menu.
+On the X4C the four keys under the screen are left/right/confirm/back, and the
+side keys are up/down. On the X4 Pro there are only the two side keys
+(**Up/Down**) and **Power**: Power confirms, and the capacitive **Home** key
+below the screen goes back — there is no Confirm or Back button on that unit.
+
+**Up/Down** or **Left/Right** move the selection. **Confirm** acts, **Back**
+returns to the menu, with no effect from the menu.
 
 The Region screen starts its target on `2` (Global) when the key is absent or
 holds a value outside `0..2`. `0` stays selectable and writable: it is the

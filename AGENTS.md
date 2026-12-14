@@ -64,17 +64,31 @@ script refuses to publish an image that still embeds `/home/` or `/projects/`.
   task owns edge state). A blocking `present()` is then harmless: presses land in
   the queue. The one exception is the pre-`beginAsync()` boot-combo probe, which
   polls `update()` itself before the task exists.
+- The two input profiles differ, and the app must not assume the X4C layout:
+  - **X4C** (`XTEINK_X4_CLASSIC`, `InputStyle::DigitalButtons`): back=GPIO9,
+    confirm=GPIO8, left/right=GPIO5/2, up/down=GPIO0/7, power=GPIO3, no touch.
+    BTN_BACK/BTN_CONFIRM exist; BTN_POWER is left inert here.
+  - **X4 Pro** (`XTEINK_X4_PRO`): up=GPIO0 (Left), down=GPIO7 (Right),
+    power=GPIO3, no back/confirm GPIO, GT911 touch with
+    `synthesizeConfirm=false`, capacitive Home key present. So only BTN_UP,
+    BTN_DOWN and BTN_POWER ever arrive; **Power must confirm**
+    (`powerActsAsConfirm()`) and **Home tap must act as Back**
+    (`wasHomeKeyTapped()`, debounced). A screen with only "Confirm/Back" in its
+    footer is a bug on this unit: the footer must say Power/Home instead.
+  - The Home-key tap flag is a per-update one-shot owned by the async task, so
+    read it with a debounce like the reference app does.
 - Only the first paint of a boot is `RefreshHint::Full` (it seeds the panel's
   differential base); every later screen uses `Fast`.
 - No deep sleep and no power management on purpose: this firmware runs once to
   set the region, then the operator switches back to the other slot. Do not add
   battery/rail work here.
-- The boot combo is Back+Down, implemented locally (`bootOtherSlotIfComboHeld`)
-  and called first in `setup()`: it switches to the other OTA slot. It does NOT
-  use `freeink::recovery::checkBootCombo()`, which hardcodes Back+Up -> ota_0;
-  on X4C Up is GPIO0, the boot strap, so Back+Up is unreachable (holding it at
-  reset enters ROM download mode and setup() never runs). It never reads
-  `/update.bin`.
+- The boot combo is Back+Down on the X4C and **Power+Down on the X4 Pro** (it
+  has no Back GPIO), implemented locally (`bootOtherSlotIfComboHeld`) and called
+  first in `setup()`: it switches to the other OTA slot. Never put Left (GPIO0)
+  in a boot chord: it is the ESP32-S3 boot strap, so holding it at reset enters
+  ROM download mode and `setup()` never runs. It does NOT use
+  `freeink::recovery::checkBootCombo()`, which hardcodes Back+Up -> ota_0, and it
+  never reads `/update.bin`.
 - Install route on X4C is the SD card: raw `.bin` at the card root, then
   **Power + Up + Down** held at power-on. That combo is what makes the device
   read the card and flash the image. There is NO "System update -> Flash from SD
