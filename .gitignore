@@ -1,0 +1,7 @@
+.pio/
+dist/
+build/
+.cache/
+.pio-core/
+.pio-venv/
+__pycache__/

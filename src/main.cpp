@@ -1,0 +1,449 @@
+// xs3_change_region — two utilities on an ESP32-S3 e-paper reader:
+//   * read and write the firmware region (NVS hw_calib/region, u8)
+//   * point otadata at the other OTA slot and restart
+//
+// Written from scratch on the MIT-licensed FreeInk SDK: FreeInkDisplay for the
+// panel, InputManager for the keys, FreeInkUI for layout, RecoveryBoot for the
+// otadata switch. See README.md and THIRD_PARTY_NOTICES.md.
+
+#include <Arduino.h>
+#include <esp_ota_ops.h>
+
+#include <BoardConfig.h>
+#include <EInkDisplay.h>
+#include <FreeInkApp.h>
+#include <FreeInkUIDisplayTarget.h>
+#include <InputManager.h>
+#include <RecoveryBoot.h>
+#include <XteinkDetect.h>
+
+#include "view.h"
+
+#include <esp_partition.h>
+#include <nvs.h>
+#include <nvs_flash.h>
+
+namespace {
+
+using App = freeink::ui::FreeInkApp<32, 16>;
+
+// Values the vendor firmware stores, and the only ones it understands.
+constexpr uint8_t kRegionUnset = 0;
+constexpr uint8_t kRegionCN = 1;
+constexpr uint8_t kRegionGlobal = 2;
+// Target pre-selected on the Region screen when the field holds nothing usable:
+// the operator reaching for this tool is normally on a CN unit going Global, so
+// the common case is one Confirm away instead of one extra keypress.
+constexpr uint8_t kRegionDefault = kRegionGlobal;
+
+constexpr const char* kNvsNamespace = "hw_calib";
+constexpr const char* kNvsKey = "region";
+
+struct OtaSlots {
+  const esp_partition_t* running = nullptr;  // esp_ota_get_running_partition()
+  const esp_partition_t* other = nullptr;    // esp_ota_get_next_update_partition()
+  bool otherBootable = false;
+  char runningName[12] = "-";
+  char otherName[12] = "-";
+  char otherStamp[40] = "target holds no app image";
+};
+
+struct AppState {
+  view::Page page = view::Page::Menu;
+  int menuIndex = 0;
+
+  // Region screen.
+  bool regionReadable = false;  // the read attempt completed
+  bool regionPresent = false;   // a u8 actually exists
+  uint8_t regionValue = kRegionUnset;
+  int regionTarget = kRegionDefault;
+};
+
+AppState g;
+OtaSlots gSlots;
+char gStatus[64] = "";
+char gRegionLine[48] = "";
+bool gAppConfirmed = false;
+
+char gSlotLine[48] = "";
+char gSlotSubtitle[48] = "";
+bool gDirty = true;
+
+EInkDisplay display(BoardConfig::DEFAULT_DEVICE.display.sclk, BoardConfig::DEFAULT_DEVICE.display.mosi,
+                    BoardConfig::DEFAULT_DEVICE.display.cs, BoardConfig::DEFAULT_DEVICE.display.dc,
+                    BoardConfig::DEFAULT_DEVICE.display.rst, BoardConfig::DEFAULT_DEVICE.display.busy);
+InputManager input;
+App* gApp = nullptr;
+
+void setStatus(const char* message) {
+  snprintf(gStatus, sizeof(gStatus), "%s", message);
+  gDirty = true;
+}
+
+void setStatusErr(const char* what, esp_err_t err) {
+  char buf[64];
+  snprintf(buf, sizeof(buf), "%s: %s", what, esp_err_to_name(err));
+  setStatus(buf);
+}
+
+// App::render() consumes its own hint and resets it to None, so the mode is
+// passed in explicitly: reading lastRenderRefreshHint() would send None on every
+// paint after the first and the panel would never flush.
+void paintNow(freeink::ui::RefreshHint hint = freeink::ui::RefreshHint::Fast) {
+  gApp->render(freeink::ui::InputSnapshot{});
+  freeink::ui::present(display, hint);
+  gDirty = false;
+  // Confirm the slot only once something has actually reached the panel, so a
+  // bootloader with rollback enabled still reverts an image that dies early.
+  if (!gAppConfirmed) {
+    esp_ota_mark_app_valid_cancel_rollback();
+    gAppConfirmed = true;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Region (NVS)
+// ---------------------------------------------------------------------------
+
+const char* regionValueLabel(int value) {
+  switch (value) {
+    case kRegionUnset: return "0 (unset)";
+    case kRegionCN: return "1 (CN)";
+    case kRegionGlobal: return "2 (Global)";
+    default: break;
+  }
+  // A value outside 0..2 is still worth showing as a number: on a device with no
+  // console this line is the only way to see what the field actually holds.
+  static char unexpected[16];
+  snprintf(unexpected, sizeof(unexpected), "%d (unexpected)", value);
+  return unexpected;
+}
+
+// Absent, wrong type and read error are kept apart: an absent key is normal
+// (the first write creates it), a type mismatch would make that write fail, and
+// a read error must not be reported as "not set".
+bool loadRegion() {
+  g.regionReadable = false;
+  g.regionPresent = false;
+  g.regionValue = kRegionUnset;
+
+  nvs_handle_t h;
+  esp_err_t err = nvs_open(kNvsNamespace, NVS_READONLY, &h);
+  if (err == ESP_ERR_NVS_NOT_FOUND) {  // namespace not created yet
+    g.regionReadable = true;
+    g.regionTarget = kRegionDefault;
+    return true;
+  }
+  if (err != ESP_OK) {
+    setStatusErr("nvs_open", err);
+    return false;
+  }
+
+  uint8_t value = 0;
+  err = nvs_get_u8(h, kNvsKey, &value);
+  nvs_close(h);
+
+  if (err == ESP_ERR_NVS_NOT_FOUND) {
+    g.regionReadable = true;
+    g.regionTarget = kRegionDefault;
+    return true;
+  }
+  if (err == ESP_ERR_NVS_TYPE_MISMATCH) {
+    setStatus("key has another NVS type");
+    return false;
+  }
+  if (err != ESP_OK) {
+    setStatusErr("nvs_get_u8", err);
+    return false;
+  }
+
+  g.regionReadable = true;
+  g.regionPresent = true;
+  g.regionValue = value;
+  // A stored value outside 0..2 is not something we can start from either.
+  g.regionTarget = (value <= kRegionGlobal) ? value : kRegionDefault;
+  return true;
+}
+
+bool writeRegion(uint8_t value) {
+  nvs_handle_t h;
+  esp_err_t err = nvs_open(kNvsNamespace, NVS_READWRITE, &h);
+  if (err != ESP_OK) {
+    setStatusErr("nvs_open", err);
+    return false;
+  }
+
+  err = nvs_set_u8(h, kNvsKey, value);
+  if (err == ESP_OK) err = nvs_commit(h);
+
+  // Read back through the same handle: a write that silently did not land
+  // would leave the user believing the region changed.
+  uint8_t readBack = 0xFF;
+  if (err == ESP_OK) {
+    esp_err_t rbErr = nvs_get_u8(h, kNvsKey, &readBack);
+    if (rbErr != ESP_OK) {
+      err = rbErr;
+    } else if (readBack != value) {
+      err = ESP_ERR_INVALID_STATE;
+    }
+  }
+  nvs_close(h);
+
+  if (err != ESP_OK) {
+    setStatusErr("write failed", err);
+    return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// OTA slots
+// ---------------------------------------------------------------------------
+
+// A slot only counts as a target if it holds a real app image: switching
+// otadata to an empty slot would just bounce the bootloader back.
+// pioarduino links a prebuilt descriptor, so desc.date/time is identical in
+// every image of this project; the partition offset is what distinguishes two
+// slots at runtime, so that is what the screen reports.
+bool describePartition(const esp_partition_t* part, char* out, size_t n) {
+  esp_app_desc_t desc;
+  if (!part || esp_ota_get_partition_description(part, &desc) != ESP_OK) return false;
+  if (desc.magic_word != ESP_APP_DESC_MAGIC_WORD) return false;
+  snprintf(out, n, "%s @0x%06x", part->label, static_cast<unsigned>(part->address));
+  return true;
+}
+
+void loadSlots() {
+  OtaSlots s;
+  s.running = esp_ota_get_running_partition();
+  s.other = esp_ota_get_next_update_partition(nullptr);
+
+  if (s.running) snprintf(s.runningName, sizeof(s.runningName), "%s", s.running->label);
+  if (s.other) {
+    snprintf(s.otherName, sizeof(s.otherName), "%s", s.other->label);
+    s.otherBootable = describePartition(s.other, s.otherStamp, sizeof(s.otherStamp));
+  }
+  gSlots = s;
+}
+
+void switchToOtherSlot() {
+  loadSlots();
+  if (!gSlots.other) {
+    setStatus("only one OTA slot");
+    return;
+  }
+  if (!gSlots.otherBootable) {
+    setStatus("target holds no app image");
+    return;
+  }
+  if (!freeink::recovery::switchBootPartition(gSlots.other)) {
+    setStatus("otadata write failed");
+    return;
+  }
+
+  char buf[48];
+  snprintf(buf, sizeof(buf), "rebooting into %.11s", gSlots.otherName);
+  setStatus(buf);
+  paintNow(freeink::ui::RefreshHint::Full);
+  delay(200);
+  esp_restart();
+}
+
+// ---------------------------------------------------------------------------
+// Screen state
+// ---------------------------------------------------------------------------
+
+view::State gView;
+
+void fillView() {
+  gView.page = g.page;
+  gView.menuIndex = g.menuIndex;
+  gView.regionTarget = g.regionTarget;
+
+  if (!g.regionReadable) {
+    // Show the actual esp_err_t: the menu is the only place an error can be
+    // read on a device with no serial console.
+    gView.menuRegion = gStatus[0] ? gStatus : "hw_calib/region: unreadable";
+    gView.regionSubtitle = gView.menuRegion;
+  } else {
+    const char* label = g.regionPresent ? regionValueLabel(g.regionValue) : "not set";
+    snprintf(gRegionLine, sizeof(gRegionLine), "hw_calib/region: %s", label);
+    gView.menuRegion = gRegionLine;
+    gView.regionSubtitle = gStatus[0] ? gStatus : gRegionLine;
+  }
+
+  if (gSlots.other) {
+    snprintf(gSlotLine, sizeof(gSlotLine), "otadata -> %s (%s)", gSlots.otherName,
+             gSlots.otherBootable ? "bootable" : "empty");
+  } else {
+    snprintf(gSlotLine, sizeof(gSlotLine), "single OTA slot");
+  }
+  gView.menuSlot = gSlotLine;
+
+  if (gSlots.running && gSlots.other) {
+    snprintf(gSlotSubtitle, sizeof(gSlotSubtitle), "0x%06x -> 0x%06x",
+             static_cast<unsigned>(gSlots.running->address),
+             static_cast<unsigned>(gSlots.other->address));
+  } else {
+    snprintf(gSlotSubtitle, sizeof(gSlotSubtitle), "%s -> %s", gSlots.runningName, gSlots.otherName);
+  }
+  gView.slotSubtitle = gSlotSubtitle;
+  gView.slotBody = gStatus[0] ? gStatus : gSlots.otherStamp;
+}
+
+void screenThunk(App::ScreenType& screen, void* user) {
+  fillView();
+  view::draw(screen, *static_cast<const view::State*>(user));
+}
+
+// ---------------------------------------------------------------------------
+// Navigation
+// ---------------------------------------------------------------------------
+
+void goTo(view::Page next) {
+  g.page = next;
+  gStatus[0] = 0;
+  gDirty = true;
+  gApp->setScreen(screenThunk, &gView, freeink::ui::RefreshHint::Fast);
+}
+
+void onConfirm() {
+  switch (g.page) {
+    case view::Page::Menu:
+      if (g.menuIndex == 0) {
+        // goTo() clears gStatus, so the read has to happen after it for an NVS
+        // error to survive into the frame.
+        goTo(view::Page::Region);
+        loadRegion();
+      } else {
+        loadSlots();
+        goTo(view::Page::OtaSlot);
+      }
+      break;
+    case view::Page::Region:
+      writeRegion(static_cast<uint8_t>(g.regionTarget));
+      break;
+    case view::Page::OtaSlot:
+      switchToOtherSlot();
+      break;
+  }
+}
+
+void move(int delta) {
+  if (g.page == view::Page::Menu) {
+    g.menuIndex = (g.menuIndex + delta + 2) % 2;
+    gDirty = true;
+  } else if (g.page == view::Page::Region) {
+    g.regionTarget = (g.regionTarget + delta + 3) % 3;
+    gDirty = true;
+  }
+}
+
+void onBack() {
+  if (g.page == view::Page::Menu) return;
+  // goTo() clears gStatus, so reload after it: this also discards an unconfirmed
+  // region target on the Region screen.
+  goTo(view::Page::Menu);
+  loadRegion();
+  loadSlots();
+}
+
+}  // namespace
+
+// Back + Down held at boot points otadata at the other slot -- the same slot the
+// OTA-slot screen offers. Back + Up cannot serve here: on X4C Up is GPIO0, the
+// ESP32-S3 boot strap, so holding it through reset lands in ROM download mode
+// and setup() never runs at all.
+bool otherSlotComboHeld() {
+  input.begin();
+  int hits = 0;
+  for (int i = 0; i < 16 && hits < 5; ++i) {
+    input.update();
+    const bool held = input.isPressed(InputManager::BTN_BACK) && input.isPressed(InputManager::BTN_DOWN);
+    hits = held ? hits + 1 : 0;
+    delay(6);
+  }
+  return hits >= 5;
+}
+
+// Nothing is written unless the other slot actually holds an app: a combo press
+// on a half-written slot would otherwise cost a pointless reboot.
+void bootOtherSlotIfComboHeld() {
+  if (!otherSlotComboHeld()) return;
+  const esp_partition_t* other = esp_ota_get_next_update_partition(nullptr);
+  char stamp[32];
+  if (!describePartition(other, stamp, sizeof(stamp))) {
+    Serial.println("combo: other slot holds no app, staying put");
+    return;
+  }
+  Serial.printf("combo: rebooting into %s\n", stamp);
+  if (!freeink::recovery::switchBootPartition(other)) {
+    Serial.println("combo: otadata write failed, staying put");
+    return;
+  }
+  delay(50);
+  esp_restart();
+}
+
+void setup() {
+  // Rail latches first, then Back+Down held at boot switches to the other slot:
+  // that combo is the only way back if a slot boots but the panel probe picks a
+  // driver this unit cannot drive.
+  BoardConfig::holdPowerRails();
+  Serial.begin(115200);
+  bootOtherSlotIfComboHeld();
+
+  esp_err_t nvsErr = nvs_flash_init();
+  if (nvsErr != ESP_OK) {
+    // Never erase here: that would take the calibration namespace with it.
+    Serial.printf("nvs_flash_init: %s\n", esp_err_to_name(nvsErr));
+  }
+
+  // The X4 family ships several panel controllers behind one pinout; this probe
+  // promotes the active profile before begin() picks a driver.
+  freeink::applyXteinkDisplayController();
+  display.begin();
+  delay(50);  // let the panel finish powering up so the first paint isn't dropped
+  input.begin();
+  // Sample the keys on a background task: a blocking panel refresh is a 0.3-2 s
+  // window in which a press would otherwise be lost.
+  input.beginAsync();
+
+  static freeink::ui::DisplayTarget target(display.getFrameBuffer(), display.getDisplayWidth(),
+                                           display.getDisplayHeight(), display.getDisplayWidthBytes());
+  static App app(target, target.deviceContext());
+  gApp = &app;
+
+  app.setClearColor(freeink::ui::Color::White);
+  app.setScreen(screenThunk, &gView, freeink::ui::RefreshHint::Full);
+
+  // Read both sources before the first paint, then paint once: painting earlier
+  // shows the "unreadable" placeholder as the boot frame and leaves the truth to
+  // a later diff refresh, which reads as "the region was not detected".
+  loadRegion();
+  loadSlots();
+  fillView();
+  paintNow(freeink::ui::RefreshHint::Full);
+}
+
+void loop() {
+  uint8_t button;
+  while (input.popPress(button)) {
+    switch (button) {
+      case InputManager::BTN_BACK: onBack(); break;
+      // X4C has no up/down keys under the panel: those four bottom keys are
+      // left/right/confirm/back, and the two side keys are up/down. Accept both
+      // pairs so either physical group navigates.
+      case InputManager::BTN_UP:
+      case InputManager::BTN_LEFT: move(-1); break;
+      case InputManager::BTN_DOWN:
+      case InputManager::BTN_RIGHT: move(1); break;
+      case InputManager::BTN_CONFIRM: onConfirm(); break;
+      default: break;
+    }
+  }
+
+  if (gDirty) paintNow();  // keys are routed by hand, so the UI only draws
+
+  delay(10);
+}
